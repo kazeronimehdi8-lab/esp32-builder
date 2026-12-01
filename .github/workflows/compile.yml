@@ -1,0 +1,53 @@
+name: ESP32 Compile Server
+
+on:
+  workflow_dispatch:
+    inputs:
+      sketch_code:
+        description: 'Arduino C++ Code'
+        required: true
+        type: string
+      board:
+        description: 'FQBN'
+        required: false
+        default: 'esp32:esp32:esp32'
+
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Cache Arduino Core
+        id: cache-arduino
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.arduino15
+          key: arduino-esp32-${{ runner.os }}
+
+      - name: Install Arduino CLI
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/arduino/arduino-cli/master/install.sh | sh
+          sudo mv bin/arduino-cli /usr/local/bin/
+
+      - name: Setup ESP32 Core
+        if: steps.cache-arduino.outputs.cache-hit != 'true'
+        run: |
+          arduino-cli config init
+          arduino-cli config add board_manager.additional_urls https://raw.githubusercontent.com/espressif/arduino-esp32/gh-pages/package_esp32_index.json
+          arduino-cli core update-index
+          arduino-cli core install esp32:esp32
+
+      - name: Create Sketch & Compile
+        run: |
+          mkdir -p sketch
+          cat << 'EOF' > sketch/sketch.ino
+          ${{ inputs.sketch_code }}
+          EOF
+          arduino-cli compile --fqbn ${{ inputs.board }} sketch --output-dir build
+
+      - name: Upload Binary Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: esp32-firmware
+          path: build/sketch.ino.bin
+          retention-days: 1
